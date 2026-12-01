@@ -375,10 +375,12 @@ function Engine:UsablePieces(inv, rule)
     return list
 end
 
+-- Skips bag items already claimed by a swap earlier in this pass (inv is a
+-- snapshot, so without this two swaps could pick the same copy).
 function Engine:FindInBags(inv, test)
     local lockedHit
     for _, it in ipairs(inv.bags) do
-        if test(it) then
+        if not it.claimed and test(it) then
             if not it.isLocked then return it end
             lockedHit = lockedHit or it
         end
@@ -579,9 +581,25 @@ function Engine:RefreshUnsafe()
         cost[s], forbidden[s] = self:SlotCost(s, inv, speedWorn)
     end
 
+    -- Argent Dawn trinkets stay on in the Plaguelands (DESIGN.md §6.10): a
+    -- trinket slot holding one, or whose saved normal item is one (a speed
+    -- trinket replaced it before arriving), is blocked, so it is kept or put back.
+    local protectedSlots = {}
+    if db.protectArgentDawn and Planner.ZoneMatches(ns.ARGENT_DAWN_ZONES, zone, nil) then
+        for _, s in ipairs(TRINKET_SLOTS) do
+            local current = inv.equipped[s]
+            local saved = db.slotOwner[s] and Planner.ParseItemString(db.saved[s])
+            if (current and ns.ARGENT_DAWN_TRINKETS[current.itemID])
+                or (saved and ns.ARGENT_DAWN_TRINKETS[saved.itemID]) then
+                protectedSlots[s] = true
+            end
+        end
+    end
+    state.protectedSlots = protectedSlots
+
     local unlockedTrinkets = 0
     for _, s in ipairs(TRINKET_SLOTS) do
-        if not db.lockedSlots[s] and not forbidden[s] then unlockedTrinkets = unlockedTrinkets + 1 end
+        if not db.lockedSlots[s] and not forbidden[s] and not protectedSlots[s] then unlockedTrinkets = unlockedTrinkets + 1 end
     end
 
     local plan = Planner.Plan({
@@ -589,6 +607,7 @@ function Engine:RefreshUnsafe()
         equipped = inv.equipped,
         speedWorn = speedWorn,
         locked = db.lockedSlots,
+        blocked = protectedSlots,
         forbidden = forbidden,
         cost = cost,
         preferredTrinket = tonumber(db.trinketSlot),
@@ -793,6 +812,9 @@ function Engine:EquipRule(rule, slot, inv, batchOnly)
     end
     local batchable = #displaced == 0 and canBatch(item)
     if batchOnly and not batchable then return false end -- next pass, on its own
+    -- EquipItemByName works by link, and identical copies share a link: only
+    -- one swap per identical item per batch; the next copy goes next pass.
+    if batchOnly and inv.claimedKeys and inv.claimedKeys[item.key] then return false end
 
     -- Remember the normal item (DESIGN.md §5.1), never a speed item.
     local function remember(s)
@@ -819,6 +841,9 @@ function Engine:EquipRule(rule, slot, inv, batchOnly)
         return false
     end
 
+    item.claimed = true
+    inv.claimedKeys = inv.claimedKeys or {}
+    inv.claimedKeys[item.key] = true
     db.slotOwner[slot] = rule.id
     db.lastSlot[rule.id] = slot
     ns.Debug("Equipping " .. (item.link or "?") .. " in slot " .. slot)
@@ -882,16 +907,25 @@ function Engine:Restore(slot, inv, batchOnly)
         return false
     end
 
-    -- Moved by hand to another slot: don't pull it out of there.
-    for s, it in pairs(inv.equipped) do
-        if s ~= slot and it.key == want.key then
-            db.saved[slot] = false
-            return self:Restore(slot, inv, batchOnly)
+    -- Bags first. Two copies of the same item (two identical rings) look the
+    -- same, so "another slot already wears it" must not be checked before the
+    -- bags: the copy in the other slot is the player's OTHER ring, and this
+    -- slot's copy is waiting in the bags. (Checking slots first left the ring
+    -- slot empty after a speed ring came off.)
+    local item = self:FindInBags(inv, function(it) return it.key == want.key end)
+        or self:FindInBags(inv, function(it) return it.itemID == want.itemID end)
+
+    -- No copy in the bags, but one is worn in another slot: the player moved
+    -- it there by hand. Don't pull it out; just take the speed item off.
+    if not item then
+        for s, it in pairs(inv.equipped) do
+            if s ~= slot and it.key == want.key then
+                db.saved[slot] = false
+                return self:Restore(slot, inv, batchOnly)
+            end
         end
     end
 
-    local item = self:FindInBags(inv, function(it) return it.key == want.key end)
-        or self:FindInBags(inv, function(it) return it.itemID == want.itemID end)
     if not item then
         local _, link = API.GetItemInfo(want.itemID)
         if API.GetItemCount(want.itemID, true) > API.GetItemCount(want.itemID, false) then
@@ -911,10 +945,14 @@ function Engine:Restore(slot, inv, batchOnly)
 
     local batchable = canBatch(nil) -- normal gear was worn before: bound or bind-free
     if batchOnly and not batchable then return false end
+    if batchOnly and inv.claimedKeys and inv.claimedKeys[item.key] then return false end -- see EquipRule
     if not self:SendEquip(item, slot) then
         self:CountFailure(nil, slot)
         return false
     end
+    item.claimed = true
+    inv.claimedKeys = inv.claimedKeys or {}
+    inv.claimedKeys[item.key] = true
     ns.Debug("Restoring " .. (item.link or "?") .. " to slot " .. slot)
     self:StartFlight({ kind = "restore", slot = slot, expectKey = item.key })
     return true, batchable

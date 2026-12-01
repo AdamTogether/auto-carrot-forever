@@ -193,6 +193,7 @@ a.rules            active rules: { id, match, slots, priority, source, order, ex
 a.equipped         { [slot] = parsed item }
 a.speedWorn        { [slot] = true } slots whose current item matches any enabled rule
 a.locked           { [slot] = true } never swap
+a.blocked          { [slot] = true } never use, not even to keep a speed item already there
 a.forbidden        { [slot] = true } on-use trinket protected by "never swap on-use"
 a.cost             { [slot] = number } swap cost (lower is cheaper)
 a.preferredTrinket 13 | 14 | nil
@@ -226,6 +227,9 @@ function Planner.Plan(a)
         if usedKeys[key] then return nil end
         local function fits(s)
             if not free(s) then return false end
+            -- Hard block: unlike `locked`, a speed item already in the slot
+            -- doesn't keep it either (Argent Dawn protection, §6.10).
+            if a.blocked and a.blocked[s] then return false end
             if rule.twoHand and s == MAIN_HAND and (plan[OFF_HAND] or reserved[OFF_HAND]) then return false end
             return true
         end

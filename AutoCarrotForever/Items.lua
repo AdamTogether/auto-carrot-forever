@@ -48,6 +48,19 @@ ns.EQUIP_LOC_SLOTS = {
 
 ns.TWO_HAND_LOCS = { INVTYPE_2HWEAPON = true }
 
+-- Argent Dawn trinkets (DESIGN.md §6.10): Scourgestone collecting and bonus
+-- damage against undead only matter in the Plaguelands, so with the option on
+-- they are never swapped out there.
+ns.ARGENT_DAWN_TRINKETS = {
+    [12846] = true, -- Argent Dawn Commission
+    [13209] = true, -- Seal of the Dawn
+    [19812] = true, -- Rune of the Dawn
+}
+ns.ARGENT_DAWN_ZONES = {
+    { name = "Eastern Plaguelands" }, { name = "Western Plaguelands" },
+    { name = "Stratholme" }, { name = "Scholomance" },
+}
+
 -- Zone groups (DESIGN.md §5.5): default contents for "<x> areas" item effects.
 -- The player can edit them (account-wide). Blizzard doesn't publish which
 -- zones count as "Desert areas"; Desolace and Westfall are confirmed in game,

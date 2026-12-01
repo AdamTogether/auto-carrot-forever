@@ -145,6 +145,15 @@ test("preferred trinket slot wins over cost", function()
     eq(plan[13] and plan[13].id, "carrot")
 end)
 
+test("blocked slot is never used, even when a speed item is already in it", function()
+    -- Argent Dawn protection: slot 13 is blocked; the Carrot already worn there
+    -- must not keep it (a merely locked slot would let it stay).
+    local plan = P.Plan({ rules = { CARROT }, equipped = { [13] = item(11122) },
+        blocked = { [13] = true }, trinketBudget = 1 })
+    eq(plan[13], nil, "blocked slot")
+    eq(plan[14] and plan[14].id, "carrot", "moves to the free slot")
+end)
+
 test("forbidden on-use slot is never used", function()
     local plan = P.Plan({ rules = { CARROT }, equipped = {}, forbidden = { [13] = true, [14] = true }, trinketBudget = 2 })
     eq(next(plan), nil)

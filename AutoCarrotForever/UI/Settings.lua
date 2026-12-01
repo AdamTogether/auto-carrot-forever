@@ -318,6 +318,12 @@ local function Build()
             function() return db.lockedSlots[l[1]] == true end,
             function(v) db.lockedSlots[l[1]] = v or nil end)
     end
+    page:Checkbox("Keep Argent Dawn trinkets on in the Plaguelands",
+        "While you're in Eastern or Western Plaguelands, Stratholme or Scholomance, an equipped Argent Dawn Commission, " ..
+        "Seal of the Dawn or Rune of the Dawn is never swapped out for a speed trinket. If one was swapped out before you arrived, " ..
+        "it goes back on. Speed trinkets use your other trinket slot.",
+        function() return db.protectArgentDawn end,
+        function(v) db.protectArgentDawn = v end)
     page:Checkbox("Never swap out on-use trinkets",
         "Swapping a trinket back on puts it on a 30-second cooldown. When this is on, trinkets with a Use: effect are never removed. If both trinkets have one, no speed trinket is used.",
         function() return db.neverSwapOnUse end,

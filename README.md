@@ -11,6 +11,7 @@ A fork of **[AutoCarrot](https://www.curseforge.com/members/kebabstorm/projects)
   - Armor can't be changed in combat, so swaps wait. Your normal gear returns as soon as the fight ends, even if you were knocked off your mount.
   - Weapons are swapped back the moment combat starts.
 - **Speed bonuses stack in Forever.** By default the two best speed trinkets are worn together. You can limit this to one.
+- **Argent Dawn trinkets stay on in the Plaguelands.** In Eastern and Western Plaguelands, Stratholme and Scholomance, an equipped Argent Dawn Commission, Seal of the Dawn or Rune of the Dawn is never swapped out for a speed trinket. If one was swapped out before you arrived, it goes back on. This is on by default and can be turned off in options.
 - **Gentle on trinket cooldowns.** It swaps out the trinket that costs you least: passive trinkets first, or on-use trinkets already on a long cooldown. You can lock slots, for example to keep a PvP trinket on.
 - **Zone-aware.** Items such as The Desert Rose only work in certain zones. Zone groups (for example *Desert areas*) can be edited in game as players discover which zones count.
 - **Your own items.**

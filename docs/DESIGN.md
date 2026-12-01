@@ -519,7 +519,7 @@ Other safety rules:
 - **Saved item not in the bags:**
   - **In the bank** (`C_Item.GetItemCount(id, true)` is higher than the count in the bags): keep `saved`, warn once, and retry on `BANKFRAME_CLOSED` / `BAG_UPDATE_DELAYED`.
   - **Gone** (sold, deleted, mailed): clear `saved[slot]`, leave the speed item on, and warn once.
-- **Saved item worn in another slot:** if the player moved the normal trinket from 14 to 13 by hand, restoring it into 14 would pull it out of 13. In that case clear `saved[14]` and take the speed item off to the bags instead.
+- **Saved item worn in another slot:** checked only **after** the bags. If a copy of the saved item is in the bags, it is equipped. Only if none is, but one is worn in another slot, the player moved it there by hand: it's left alone and the speed item is just taken off. With two identical items, such as the same ring twice, both copies look the same, so checking the other slot first used to mistake the player's *other* ring for this slot's ring and leave the slot empty (fixed in 4.0.23). **Identical copies in one batch:** `EquipItemByName` works by link, and identical copies share a link, so each bag copy, and each identical item, is claimed once per batch. A second identical swap waits for the next pass, which runs as soon as the first is confirmed.
 - **Manual change:** if the player, or another gear addon such as the Equipment Manager, ItemRack or Outfitter, puts a non-speed item into a managed slot while a speed item should be there, treat it as the new normal item:
   - update `saved[slot]`
   - set `suppressed[slot]` until the trigger turns off
@@ -563,6 +563,15 @@ Weapons follow different rules from armor. **In Forever, weapons can be swapped 
 - **Restoring the other hand would undo the speed weapon.** While the two-hander is still wanted, restoring the off hand is blocked (`CompanionBlocked`). Restoring a saved two-hander is likewise blocked while the off-hand speed item is still wanted. The planner also reserves the off hand while a two-handed rule holds the main hand, so no other rule can claim it.
 - **Restore order:** main hand first, then off hand, because slots are processed in ascending order.
 - **Our own side effects are not manual changes.** The equipment-change events for the displaced hand are expected for 3 seconds (`expectChange[slot]`), so they are not mistaken for the player changing gear by hand (§6.6).
+
+### 6.10 Argent Dawn trinkets in the Plaguelands
+
+**Argent Dawn Commission** (12846), **Seal of the Dawn** (13209) and **Rune of the Dawn** (19812) are only useful against the Scourge: the Commission collects Scourgestones, and the Seal and Rune add damage against undead. Swapping one out for the Carrot on the way into a Plaguelands zone throws that away. With **"Keep Argent Dawn trinkets on in the Plaguelands"** (character setting `protectArgentDawn`, **on by default**):
+
+- **Where:** while the player is in Eastern Plaguelands, Western Plaguelands, Stratholme or Scholomance (`ns.ARGENT_DAWN_ZONES`, matched like any zone condition, so the dungeons count inside).
+- **What:** a trinket slot is **blocked** for speed items if it holds one of these trinkets, or if its saved normal item is one, meaning a speed trinket replaced it before arriving.
+- **Effect:** a blocked slot is passed to the planner as `blocked`. Unlike `locked`, it also stops a speed item *already* in the slot from staying, so an Argent Dawn trinket that was swapped out goes back on arrival through the normal restore. Blocked slots don't count towards `speedTrinketSlots`, so speed trinkets use the other slot.
+- **Never adds one:** the option only protects. If none of these trinkets is worn or saved, nothing changes.
 
 ---
 
@@ -643,6 +652,7 @@ Everything lives on this one scrolling page:
 | Choice (menu) | Trinket slots for speed items: Two (default) / One (§6.5) |
 | Choice (menu) | Preferred trinket slot: Auto / Top (13) / Bottom (14) |
 | Checkboxes | Lock trinket 1 / trinket 2 / ring 1 / ring 2 (`lockedSlots`) |
+| Checkbox | Keep Argent Dawn trinkets on in the Plaguelands (**on by default**, §6.10) |
 | Checkbox | Never swap out on-use trinkets (§6.7) |
 | Stepper `< 1.0 s >` (0–5 s, step 0.5) | Restore delay: mounted / swimming / underwater |
 | Section header | Interface |
@@ -867,6 +877,7 @@ The rule-choice logic (`AssignSlots`, excludes, priority, the never-save-a-speed
 | 46 | Tooltip "(2) Set: Increases mount speed by 5% in Eastern and Western Plaguelands." | Set suggestion with zones Eastern Plaguelands and Western Plaguelands |
 | 47 | Unbound **white** Knitted Sandals with Mithril Spurs (and Woven Gloves with Riding Skill) in the bags, no custom rule, then mount | Built-in enchant rules equip them (they never bind). With a BoE copy instead: skipped with one message, and a custom rule with Allow binding equips it after the client's confirm |
 | 48 | Mounted with speed gear on, then use a profession's "Create All" (each craft dismounts or casts back-to-back) | No failure messages. Normal gear goes back about 0.5 s after the last craft finishes, with no `/ac restore` needed |
+| 49 | Two identical rings worn; a speed ring replaces one (and a speed-set ring the other); leave the zone | Both normal rings go back, one per pass. Neither slot is left empty |
 
 ---
 

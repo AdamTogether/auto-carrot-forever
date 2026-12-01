@@ -317,6 +317,7 @@ local CHAR_DEFAULTS = {
     speedTrinketSlots = 2,
     lockedSlots = {},
     neverSwapOnUse = false,
+    protectArgentDawn = true,      -- keep Argent Dawn trinkets on in the Plaguelands (§6.10)
     chatSuggestions = true,
     debug = false,
     button = { shown = true, scale = 1.0 },
