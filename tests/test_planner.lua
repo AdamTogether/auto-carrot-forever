@@ -154,6 +154,23 @@ test("blocked slot is never used, even when a speed item is already in it", func
     eq(plan[14] and plan[14].id, "carrot", "moves to the free slot")
 end)
 
+test("reserved slot keeps its own trinket's rule (no equip/unequip loop)", function()
+    -- A player's custom rule for the Argent Dawn Commission (12846), worn in
+    -- slot 13 which is reserved for it: the rule must keep the slot, and the
+    -- Carrot still gets the other slot within a budget of 1.
+    local commission = rule("custom:7", 12846, 50, { 13, 14 }, { source = "custom", order = 1 })
+    local plan = P.Plan({ rules = { CARROT, commission }, equipped = { [13] = item(12846) },
+        blocked = { [13] = 12846 }, trinketBudget = 1 })
+    eq(plan[13] and plan[13].id, "custom:7", "commission keeps its reserved slot")
+    eq(plan[14] and plan[14].id, "carrot", "carrot not crowded out by the reserved slot")
+end)
+
+test("reserved slot keeps out other items", function()
+    local plan = P.Plan({ rules = { CARROT }, equipped = {}, blocked = { [13] = 12846 }, trinketBudget = 2 })
+    eq(plan[13], nil)
+    eq(plan[14] and plan[14].id, "carrot")
+end)
+
 test("forbidden on-use slot is never used", function()
     local plan = P.Plan({ rules = { CARROT }, equipped = {}, forbidden = { [13] = true, [14] = true }, trinketBudget = 2 })
     eq(next(plan), nil)

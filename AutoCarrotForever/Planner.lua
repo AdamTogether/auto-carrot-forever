@@ -193,7 +193,9 @@ a.rules            active rules: { id, match, slots, priority, source, order, ex
 a.equipped         { [slot] = parsed item }
 a.speedWorn        { [slot] = true } slots whose current item matches any enabled rule
 a.locked           { [slot] = true } never swap
-a.blocked          { [slot] = true } never use, not even to keep a speed item already there
+a.blocked          { [slot] = itemID | true } reserved slot: only a rule for that item may use
+                   it (true: no rule may), and a speed item already there doesn't keep it.
+                   Placements in a reserved slot don't count towards trinketBudget.
 a.forbidden        { [slot] = true } on-use trinket protected by "never swap on-use"
 a.cost             { [slot] = number } swap cost (lower is cheaper)
 a.preferredTrinket 13 | 14 | nil
@@ -227,9 +229,15 @@ function Planner.Plan(a)
         if usedKeys[key] then return nil end
         local function fits(s)
             if not free(s) then return false end
-            -- Hard block: unlike `locked`, a speed item already in the slot
-            -- doesn't keep it either (Argent Dawn protection, §6.10).
-            if a.blocked and a.blocked[s] then return false end
+            -- Reserved slot (Argent Dawn protection, §6.10): unlike `locked`, a
+            -- speed item already there doesn't keep it. A rule for the reserved
+            -- item itself may use it, otherwise a player's own rule for that
+            -- trinket and the protection fight each other (equip/unequip loop).
+            local reservedFor = a.blocked and a.blocked[s]
+            if reservedFor and not (type(reservedFor) == "number" and rule.match
+                and rule.match.itemID == reservedFor) then
+                return false
+            end
             if rule.twoHand and s == MAIN_HAND and (plan[OFF_HAND] or reserved[OFF_HAND]) then return false end
             return true
         end
@@ -251,13 +259,15 @@ function Planner.Plan(a)
             end
             chosen = Planner.PickSlot(rule, cands, a)
         end
-        if chosen and TRINKET[chosen] and trinketsUsed >= budget then
+        -- A reserved slot's own item doesn't use up the speed-trinket allowance.
+        local counts = TRINKET[chosen or 0] and not (a.blocked and a.blocked[chosen])
+        if chosen and counts and trinketsUsed >= budget then
             chosen = nil
         end
         if not chosen then return nil end
         plan[chosen] = rule
         usedKeys[key] = true
-        if TRINKET[chosen] then trinketsUsed = trinketsUsed + 1 end
+        if counts then trinketsUsed = trinketsUsed + 1 end
         if rule.twoHand and chosen == MAIN_HAND then reserved[OFF_HAND] = true end
         return chosen
     end
@@ -267,7 +277,7 @@ function Planner.Plan(a)
         if not rule then return end
         plan[slot] = nil
         usedKeys[Planner.MatchKey(rule.match)] = nil
-        if TRINKET[slot] then trinketsUsed = trinketsUsed - 1 end
+        if TRINKET[slot] and not (a.blocked and a.blocked[slot]) then trinketsUsed = trinketsUsed - 1 end
         if rule.twoHand and slot == MAIN_HAND then reserved[OFF_HAND] = nil end
     end
 

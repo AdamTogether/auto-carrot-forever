@@ -552,7 +552,9 @@ function Engine:RefreshUnsafe()
     state.zone = zone
 
     local active = {}
-    if db.enabled then
+    -- "Turn off inside" is also enforced here, on every refresh, not only by
+    -- CheckInstance at loading screens (which can see a stale instance state).
+    if db.enabled and not self:InDisabledInstance() then
         for _, r in ipairs(state.enabledRules) do
             if not state.failed[r.id]
                 and self:AnyTrigger(r)
@@ -589,9 +591,12 @@ function Engine:RefreshUnsafe()
         for _, s in ipairs(TRINKET_SLOTS) do
             local current = inv.equipped[s]
             local saved = db.slotOwner[s] and Planner.ParseItemString(db.saved[s])
-            if (current and ns.ARGENT_DAWN_TRINKETS[current.itemID])
-                or (saved and ns.ARGENT_DAWN_TRINKETS[saved.itemID]) then
-                protectedSlots[s] = true
+            -- Reserve the slot for that trinket (its itemID): other rules are
+            -- kept out, but a rule for the trinket itself may use it.
+            if current and ns.ARGENT_DAWN_TRINKETS[current.itemID] then
+                protectedSlots[s] = current.itemID
+            elseif saved and ns.ARGENT_DAWN_TRINKETS[saved.itemID] then
+                protectedSlots[s] = saved.itemID
             end
         end
     end
@@ -1110,6 +1115,12 @@ end
 function Engine:SetEnabled(on, auto)
     ns.db.enabled = on and true or false
     if not auto then ns.db.wasAutoDisabled = false end
+    -- Turned back on by hand inside a "Turn off inside" instance: respect it
+    -- until the next loading screen (DESIGN.md §6.8).
+    if not auto and on then
+        local kind = self:InstanceKind()
+        state.instanceOverride = kind ~= nil and ns.db.instanceTypes[kind] == true
+    end
     if not on then state.immediate = true end
     wipe(state.suppressed)
     self:UpdateTicker()
@@ -1117,11 +1128,31 @@ function Engine:SetEnabled(on, auto)
     ns:Fire("AC_STATUS")
 end
 
+-- The instance type the player is in ("party", "raid", "pvp", "arena",
+-- "scenario") or nil. Battlegrounds and arenas are also detected through the
+-- PvP APIs: right after a loading screen IsInInstance() can still report the
+-- previous state, and a client may label a battleground unexpectedly.
+function Engine:InstanceKind()
+    if UnitInBattleground and UnitInBattleground("player") then return "pvp" end
+    if C_PvP and C_PvP.IsBattleground and C_PvP.IsBattleground() then return "pvp" end
+    if IsActiveBattlefieldArena and IsActiveBattlefieldArena() then return "arena" end
+    local inInstance, kind = IsInInstance()
+    if inInstance and kind and kind ~= "none" then return kind end
+    return nil
+end
+
+-- Inside an instance type the player ticked under "Turn off inside", and not
+-- overridden by turning AutoCarrot back on by hand since the loading screen.
+function Engine:InDisabledInstance()
+    local kind = self:InstanceKind()
+    return kind ~= nil and ns.db.instanceTypes[kind] == true and not state.instanceOverride
+end
+
 function Engine:CheckInstance()
     local db = ns.db
     if not db then return end
-    local inInstance, kind = IsInInstance()
-    if inInstance and kind and db.instanceTypes[kind] then
+    local kind = self:InstanceKind()
+    if kind and db.instanceTypes[kind] and not state.instanceOverride then
         if db.enabled then
             self:SetEnabled(false, true)
             db.wasAutoDisabled = true
@@ -1670,7 +1701,12 @@ ns:On("PLAYER_ENTERING_WORLD", function()
     state.ready = false
     waitingForBags = true
     wipe(state.flights)
+    state.instanceOverride = false
     Engine:CheckInstance()
+    -- The instance state can lag behind the loading screen (seen in Warsong
+    -- Gulch, which has no later zone change to trigger a re-check).
+    C_Timer.After(1, function() Engine:CheckInstance() end)
+    C_Timer.After(3, function() Engine:CheckInstance() end)
     C_Timer.After(2, markReady)
 end)
 

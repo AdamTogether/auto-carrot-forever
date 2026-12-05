@@ -546,6 +546,12 @@ Fixes:
 - `Engine:SetEnabled(false)` restores every slot that has a `slotOwner`, the same as `AutoCarrot_EquipNormalSet`. If the restore is blocked (combat), it stays pending and runs when the guard clears, even though the addon is now "off".
 - **Instances:** `instanceTypes` lets the player choose where the addon turns itself off, by `select(2, IsInInstance())`: dungeons, raids, battlegrounds, arenas and scenarios. The single 3.01 `instance` flag maps to `party` + `raid`. Battlegrounds are listed separately because the Carrot is popular there. On entering a chosen instance type, the addon turns off and sets `wasAutoDisabled`. On leaving, it turns back on only if it was turned off automatically (same logic as 3.01).
 - If the player turns the addon back on inside an instance, `wasAutoDisabled` is cleared. The choice holds until the next loading screen.
+- **Detection is robust to timing** (fixed in 4.0.24 after a report that it didn't work in Warsong Gulch):
+  - `Engine:InstanceKind()` also asks `UnitInBattleground`, `C_PvP.IsBattleground` and `IsActiveBattlefieldArena`, because right after a loading screen `IsInInstance()` can still report the old state, and a client may label a battleground oddly.
+  - `CheckInstance` runs again 1 s and 3 s after every loading screen. In 4.0.23 it ran once at `PLAYER_ENTERING_WORLD`, then only on `ZONE_CHANGED_NEW_AREA`. Alterac Valley gets a later zone change; Warsong Gulch, a single small zone, never did, so a stale first answer stuck.
+  - **Every `Refresh()` also enforces it** (`InDisabledInstance()`): inside a ticked instance type, no rule is active, so speed gear is never equipped and is taken off, whatever the timing.
+  - Turning AutoCarrot back on by hand inside sets `instanceOverride` until the next loading screen.
+- The "Turn off inside" settings are **per character**.
 
 ### 6.9 Weapons and combat
 
@@ -572,6 +578,8 @@ Weapons follow different rules from armor. **In Forever, weapons can be swapped 
 - **What:** a trinket slot is **blocked** for speed items if it holds one of these trinkets, or if its saved normal item is one, meaning a speed trinket replaced it before arriving.
 - **Effect:** a blocked slot is passed to the planner as `blocked`. Unlike `locked`, it also stops a speed item *already* in the slot from staying, so an Argent Dawn trinket that was swapped out goes back on arrival through the normal restore. Blocked slots don't count towards `speedTrinketSlots`, so speed trinkets use the other slot.
 - **Never adds one:** the option only protects. If none of these trinkets is worn or saved, nothing changes.
+- **Reserved, not closed (fixed in 4.0.24):** the slot is reserved *for that trinket* (`blocked[slot] = itemID`). A rule for the same trinket may still use it; every other rule is kept out. Placements in a reserved slot don't count towards `speedTrinketSlots`.
+  - 4.0.23 blocked the slot for *every* rule. A player who also had a custom rule equipping the Commission in the Plaguelands got an endless equip/unequip loop: the rule put it on, protection blocked the slot even for that rule, the normal trinket was restored, the slot was no longer protected, and the rule put the Commission on again.
 
 ---
 
