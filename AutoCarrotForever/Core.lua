@@ -312,7 +312,7 @@ local CHAR_DEFAULTS = {
     enabled = true,
     instanceTypes = { party = false, raid = false, pvp = false, arena = false, scenario = false },
     wasAutoDisabled = false,
-    restoreDelay = { mounted = 0, swimming = 1.0, submerged = 1.0, resting = 0, always = 0 },
+    restoreDelay = { mounted = 0, onfoot = 0, swimming = 1.0, submerged = 1.0, resting = 0, always = 0 },
     trinketSlot = "auto",
     speedTrinketSlots = 2,
     lockedSlots = {},
@@ -458,16 +458,29 @@ local LEGACY_BUILTINS = {
 -- 3.01 options whose items do not exist in Forever.
 local REMOVED_BUILTINS = { swimhelm = "Swim helm" }
 
+-- "always,!mounted" -> triggers { always }, except { mounted }
 local function parseTriggers(text)
     if not text or text == "" then return nil end
-    local set = {}
+    local set, except = {}, nil
     for key in text:lower():gmatch("[^,]+") do
-        if not ns.TRIGGERS[key] then
+        local negated = key:match("^!(.+)$")
+        if negated then
+            -- Only the conditions the editor offers under "Except when".
+            local allowed = false
+            for _, k in ipairs(ns.EXCEPT_ORDER) do
+                if k == negated then allowed = true end
+            end
+            if not allowed then return nil, key end
+            except = except or {}
+            except[negated] = true
+        elseif ns.TRIGGERS[key] then
+            set[key] = true
+        else
             return nil, key
         end
-        set[key] = true
     end
-    return set
+    if not next(set) then set.always = true end -- "!mounted" alone = always, except mounted
+    return set, nil, except
 end
 
 local function parseSlot(text)
@@ -492,6 +505,7 @@ local function printHelp()
     ns.Print("  /ac button 0|1|reset|scale <n>")
     ns.Print("  /ac debug 0|1 (" .. onOff(db.debug) .. ")")
     ns.Print("  Triggers: " .. table.concat(ns.TRIGGER_ORDER, ", ") .. " (always = whenever AutoCarrot is on)")
+    ns.Print("  Except: prefix with !, e.g. /ac add <link> always,!mounted")
     ns.Print("  /ac speed - current movement speed (to test zone items)")
 end
 
@@ -541,12 +555,14 @@ local function handleSlash(msg)
             ns.Print("Usage: /ac " .. cmd .. " <link|id> [trigger,trigger] [slot]")
             return
         end
-        local triggers, bad = parseTriggers(triggerText)
+        local triggers, bad, except = parseTriggers(triggerText)
         if bad then
-            ns.Print("Unknown trigger '" .. bad .. "'. Use: " .. table.concat(ns.TRIGGER_ORDER, ", "))
+            ns.Print("Unknown trigger '" .. bad .. "'. Use: " .. table.concat(ns.TRIGGER_ORDER, ", ") ..
+                " (prefix with ! for 'except', e.g. always,!mounted)")
             return
         end
         local rule, err = ns.Engine:AddCustomRule({
+            except = except,
             input = target,
             byEnchant = cmd == "addenchant",
             triggers = triggers,
@@ -569,12 +585,13 @@ local function handleSlash(msg)
             ns.Print("Usage: /ac addset <pieces needed> <link or id> <link or id> [...] [trigger,trigger]")
             return
         end
-        local triggers, bad = parseTriggers(triggerText)
+        local triggers, bad, except = parseTriggers(triggerText)
         if bad then
-            ns.Print("Unknown trigger '" .. bad .. "'. Use: " .. table.concat(ns.TRIGGER_ORDER, ", "))
+            ns.Print("Unknown trigger '" .. bad .. "'. Use: " .. table.concat(ns.TRIGGER_ORDER, ", ") ..
+                " (prefix with ! for 'except', e.g. always,!mounted)")
             return
         end
-        local rule, err = ns.Engine:AddSetRule({ pieces = pieces, need = need, triggers = triggers })
+        local rule, err = ns.Engine:AddSetRule({ pieces = pieces, need = need, triggers = triggers, except = except })
         ns.Print(rule and ("Added set rule #" .. rule.id .. " (" .. need .. " of " .. #pieces .. " pieces).") or err)
     elseif cmd == "remove" then
         local target = link or args[1]

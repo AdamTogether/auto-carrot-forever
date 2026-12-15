@@ -77,7 +77,7 @@ local function updateAddBar()
     local hasEnchant = parsed and parsed.enchantID ~= 0
     editor.byEnchant:SetShown(hasEnchant)
     if not hasEnchant then editor.byEnchant:SetChecked(false) end
-    editor.trigger:SetText("When: " .. UI.TriggerText(pending.triggers))
+    editor.trigger:SetText("When: " .. UI.TriggerText(pending.triggers, pending.except))
 end
 
 local function setMessage(text, isError)
@@ -90,7 +90,7 @@ local function setMessage(text, isError)
 end
 
 local function resetPending()
-    pending = { triggers = { mounted = true } }
+    pending = { triggers = { mounted = true }, except = {} }
 end
 
 local function doAdd()
@@ -103,6 +103,7 @@ local function doAdd()
         input = text,
         byEnchant = editor.byEnchant:IsShown() and editor.byEnchant:GetChecked(),
         triggers = CopyTable(pending.triggers),
+        except = next(pending.except) and CopyTable(pending.except) or nil,
         zones = pending.zones and CopyTable(pending.zones) or nil,
         label = pending.label,
     })
@@ -166,22 +167,11 @@ local function CreateAddBar(f)
     UI.ClampButtonText(trigger)
     UI.SetTooltip(trigger, function(tt)
         tt:SetText("When the new item is worn", 1, 1, 1)
-        tt:AddLine(UI.TriggerText(pending.triggers), 1, 0.82, 0, true)
+        tt:AddLine(UI.TriggerText(pending.triggers, pending.except), 1, 0.82, 0, true)
     end)
     trigger:SetPoint("LEFT", input, "RIGHT", 10, 0)
     trigger:SetScript("OnClick", function(self)
-        local entries = { { text = "Active when any of these is true", isTitle = true } }
-        for _, key in ipairs(ns.TRIGGER_ORDER) do
-            entries[#entries + 1] = {
-                text = ns.TRIGGERS[key].menu or ns.TRIGGERS[key].label,
-                checked = function() return pending.triggers[key] == true end,
-                func = function()
-                    pending.triggers[key] = (not pending.triggers[key]) or nil
-                    updateAddBar()
-                end,
-            }
-        end
-        UI.ShowMenu(self, entries)
+        UI.ShowMenu(self, UI.TriggerMenu(pending.triggers, pending.except, updateAddBar))
     end)
     f.trigger = trigger
 
@@ -380,26 +370,18 @@ local function CreateRuleRow(parent)
     UI.ClampButtonText(row.trigger)
     row.trigger:SetScript("OnClick", function(self)
         local c = row.entry
-        local entries = { { text = "Active when any of these is true", isTitle = true } }
-        for _, key in ipairs(ns.TRIGGER_ORDER) do
-            entries[#entries + 1] = {
-                text = ns.TRIGGERS[key].menu or ns.TRIGGERS[key].label,
-                checked = function() return c.triggers[key] == true end,
-                func = function()
-                    c.triggers[key] = (not c.triggers[key]) or nil
-                    edited(c)
-                end,
-            }
-        end
-        UI.ShowMenu(self, entries)
+        c.except = c.except or {}
+        UI.ShowMenu(self, UI.TriggerMenu(c.triggers, c.except, function() edited(c) end))
     end)
     row.trigger:SetPoint("LEFT", 310, 0)
     UI.SetTooltip(row.trigger, function(tt)
         tt:SetText("When this item is worn", 1, 1, 1)
-        tt:AddLine(UI.TriggerText(row.entry.triggers), 1, 0.82, 0, true)
+        tt:AddLine(UI.TriggerText(row.entry.triggers, row.entry.except), 1, 0.82, 0, true)
         tt:AddLine("Only while AutoCarrot is turned on. Turning it off puts your normal gear back.", 0.8, 0.8, 0.8, true)
-        if row.entry.triggers.always then
-            tt:AddLine(ns.TRIGGERS.always.warning, 1, 0.82, 0, true)
+        for _, key in ipairs(ns.TRIGGER_ORDER) do
+            if row.entry.triggers[key] and ns.TRIGGERS[key].warning then
+                tt:AddLine(ns.TRIGGERS[key].warning, 1, 0.82, 0, true)
+            end
         end
         if row.isWeapon then
             tt:AddLine("Weapons: the real weapon goes back on as soon as combat starts (costs a global cooldown), and the speed weapon returns after combat.", 1, 0.82, 0, true)
@@ -495,8 +477,8 @@ local function FillRuleRow(row, c)
     row.enable:SetChecked(c.enabled ~= false)
     row.slot:SetText(slotText(c))
     row.slot:SetEnabled(#ruleSlots(c) > 1)
-    local warn = c.triggers.always and " |TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14|t" or ""
-    row.trigger:SetText(UI.TriggerText(c.triggers) .. warn)
+    local warn = (c.triggers.always or c.triggers.onfoot) and " |TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14|t" or ""
+    row.trigger:SetText(UI.TriggerText(c.triggers, c.except) .. warn)
     row.zones:SetText(ns.Engine:ZoneLabel(c.zones))
     if not row.priority:HasFocus() then row.priority:SetText(tostring(c.priority or 50)) end
     row.noInstance:SetChecked(c.noInstance)
@@ -545,6 +527,7 @@ local function CreateSuggestionRow(parent)
             local rule, err = ns.Engine:AddSetRule({
                 pieces = s.pieces, need = s.need,
                 triggers = { [s.trigger] = true },
+                except = s.except and CopyTable(s.except) or nil,
                 zones = s.zones and CopyTable(s.zones) or nil,
             })
             setMessage(rule and ("Added set rule #" .. rule.id .. "." .. UI.ZoneNote(rule.zones)) or err, not rule)
@@ -554,6 +537,7 @@ local function CreateSuggestionRow(parent)
             input = s.link or s.itemID,
             byEnchant = s.byEnchant,
             triggers = { [s.trigger] = true },
+            except = s.except and CopyTable(s.except) or nil,
             zones = s.zones and CopyTable(s.zones) or nil,
             label = s.byEnchant and s.text or nil,
         })
@@ -580,7 +564,7 @@ local function FillSuggestionRow(row, s)
         row.add:SetText(s.pieces and ("Add set (" .. s.need .. " pieces)") or "Use /ac addset")
         row.add:SetEnabled(s.pieces ~= nil)
     else
-        row.add:SetText("Add as " .. ns.TRIGGERS[s.trigger].label)
+        row.add:SetText("Add as " .. UI.TriggerText({ [s.trigger] = true }, s.except))
         row.add:SetEnabled(true)
     end
     -- Fit the button to its label (UIPanelButtonTemplate needs ~24 px of padding).
@@ -741,6 +725,7 @@ function UI.OpenEditor(prefill)
     elseif prefill then
         resetPending()
         pending.triggers = { [prefill.trigger] = true }
+        pending.except = prefill.except and CopyTable(prefill.except) or {}
         pending.label = prefill.byEnchant and prefill.text or nil
         pending.zones = prefill.zones
         editor.input:SetText(prefill.link or tostring(prefill.itemID))

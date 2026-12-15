@@ -291,7 +291,7 @@ local function Build()
     page:Header("Built-in items")
     for _, b in ipairs(ns.BUILTINS) do
         local where = b.zones and (", only in " .. ns.Engine:ZoneLabel(b.zones)) or ""
-        local tooltip = "Swap in " .. b.name .. " " .. UI.TriggerPhrase({ [b.trigger] = true }) .. where .. "."
+        local tooltip = "Swap in " .. b.name .. " " .. UI.TriggerPhrase({ [b.trigger] = true }, ns.Engine.ExceptSet(b.except)) .. where .. "."
         if b.twoHand then
             tooltip = tooltip .. " Off by default: the real weapon goes back on as soon as combat starts, which costs a global cooldown at the start of a fight."
         end

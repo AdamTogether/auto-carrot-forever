@@ -1,2 +1,5 @@
 # Release zips built for CurseForge (the repo-root release zip is tracked on purpose)
 dist/
+
+# Personal VS Code workspace files
+*.code-workspace

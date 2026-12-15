@@ -24,17 +24,18 @@ local PATTERNS = {
         { pattern = "riding speed", trigger = "mounted", kind = "mount speed" },
         -- Run AND swim speed ("running and swimming speed") is worn always, not
         -- just in water, so it must win over the swim-only pattern below.
-        { pattern = "%f[%a]running and swimming speed", trigger = "always", kind = "run and swim speed" },
-        { pattern = "%f[%a]running speed", trigger = "always", kind = "run speed" },
+        -- Run speed doesn't apply while mounted: suggested as "On foot".
+        { pattern = "%f[%a]running and swimming speed", trigger = "onfoot", kind = "run and swim speed" },
+        { pattern = "%f[%a]running speed", trigger = "onfoot", kind = "run speed" },
         { pattern = "%f[%a]swim%a* speed", trigger = "swimming", kind = "swim speed" },
         { pattern = "underwater breathing", trigger = "submerged", kind = "underwater effect" },
         { pattern = "underwater", trigger = "submerged", kind = "underwater effect" },
         { pattern = "movement speed", trigger = "always", kind = "movement speed" },
-        { pattern = "run speed", trigger = "always", kind = "run speed" },
-        { pattern = "minor speed", trigger = "always", kind = "run speed" },
+        { pattern = "run speed", trigger = "onfoot", kind = "run speed" },
+        { pattern = "minor speed", trigger = "onfoot", kind = "run speed" },
         -- Boot enchants: "Enchanted: Minor Speed Increase" (4%) and the new
         -- "Enchanted: Speed Increase" (8%). Word order differs from "increases speed".
-        { pattern = "%f[%a]speed increase", trigger = "always", kind = "run speed" },
+        { pattern = "%f[%a]speed increase", trigger = "onfoot", kind = "run speed" },
         { pattern = "increases speed", trigger = "always", kind = "speed" },
     },
 }
@@ -120,6 +121,17 @@ end
 -- Reads one tooltip and returns a suggestion or false.
 local function analyse(item, data)
     if not data or not data.lines then return nil end -- not loaded yet: retry later
+    -- "Does not stack with mount speed" anywhere on the item: an "always" item
+    -- is suggested as "On foot" instead (DESIGN.md §6.3).
+    local noMountStack = false
+    for _, line in ipairs(data.lines) do
+        local t = type(line.leftText) == "string" and not API.IsSecret(line.leftText) and line.leftText:lower()
+        if t and t:find("stack") and t:find("%f[%a]mount") then noMountStack = true end -- not "amount"
+    end
+    local function triggerFor(p)
+        if noMountStack and p.trigger == "always" then return "onfoot" end
+        return p.trigger
+    end
     for _, line in ipairs(data.lines) do
         local text = line.leftText
         if text ~= nil and API.IsSecret(text) then
@@ -136,6 +148,8 @@ local function analyse(item, data)
             local skip = startsWith(lower, PREFIX_USE) or startsWith(lower, PREFIX_PROC)
                 or lower:find("reduc") or lower:find("decreas") or lower:find("slow")
                 or lower:find("attack speed") or lower:find("cast%a* speed")
+                -- "Does not stack with mount speed" is a restriction, not a mount-speed effect.
+                or (lower:find("stack") and lower:find("%f[%a]mount"))
             if isSetLine and not skip then
                 -- Set bonus (DESIGN.md §5.6): suggest a set rule.
                 for _, p in ipairs(patterns) do
@@ -153,7 +167,7 @@ local function analyse(item, data)
                             itemID = item.itemID,
                             link = item.link,
                             text = text,
-                            trigger = p.trigger,
+                            trigger = triggerFor(p),
                             kind = "set-bonus " .. p.kind .. where,
                         }
                     end
@@ -173,7 +187,7 @@ local function analyse(item, data)
                             itemID = item.itemID,
                             link = item.link,
                             text = text,
-                            trigger = p.trigger,
+                            trigger = triggerFor(p),
                             kind = zones and (p.kind .. " (" .. ns.Engine:ZoneLabel(zones) .. ")") or p.kind,
                         }
                     end

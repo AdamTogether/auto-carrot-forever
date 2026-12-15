@@ -160,10 +160,22 @@ end
 function Planner.PickSlot(rule, cands, a)
     if #cands == 0 then return nil end
     if #cands == 1 then return cands[1] end
-    -- A slot already holding a speed item gets replaced anyway.
+    -- A slot holding a speed item that is on its way out gets replaced anyway.
+    -- Speed items that will keep their slot (a.keepWorn) are not "on their way
+    -- out": taking their slot would just push them into the other slot and knock
+    -- out a normal item, which then never comes back (Hyjal Postal Clasp +
+    -- Carrot: the second normal trinket was lost after dismounting).
+    local keep = a.keepWorn or {}
     for _, s in ipairs(cands) do
-        if a.speedWorn and a.speedWorn[s] then return s end
+        if a.speedWorn and a.speedWorn[s] and not keep[s] then return s end
     end
+    -- Avoid slots held by a speed item that stays, if there is any alternative.
+    local open = {}
+    for _, s in ipairs(cands) do
+        if not keep[s] then open[#open + 1] = s end
+    end
+    if #open > 0 then cands = open end
+    if #cands == 1 then return cands[1] end
     -- The player's explicit preference.
     if a.preferredTrinket then
         for _, s in ipairs(cands) do
@@ -222,6 +234,33 @@ function Planner.Plan(a)
     local function free(s)
         return not plan[s] and not reserved[s]
     end
+
+    -- Which worn speed items will keep their slot? For each group of
+    -- interchangeable slots (trinkets, rings), the highest-priority rules win
+    -- as many slots as are usable (and, for trinkets, the speed-trinket
+    -- allowance). A winner that is already worn keeps that slot; PickSlot
+    -- steers other rules away from it (see PickSlot).
+    local keepWorn, groupUsed = {}, {}
+    for _, r in ipairs(rules) do
+        if not excluded[r.id] and not r.pieces and r.slots and #r.slots > 1 then
+            local group = table.concat(r.slots, ",")
+            local capacity = 0
+            for _, s in ipairs(r.slots) do
+                local reservedFor = a.blocked and a.blocked[s]
+                if not (a.locked and a.locked[s]) and not (a.forbidden and a.forbidden[s]) and not reservedFor then
+                    capacity = capacity + 1
+                end
+            end
+            if TRINKET[r.slots[1]] then capacity = math.min(capacity, budget) end
+            groupUsed[group] = (groupUsed[group] or 0) + 1
+            if groupUsed[group] <= capacity then
+                for _, s in ipairs(r.slots) do
+                    if Planner.Matches(r.match, equipped[s]) then keepWorn[s] = true end
+                end
+            end
+        end
+    end
+    a.keepWorn = keepWorn
 
     -- Places one item rule; returns the slot or nil. Records bookkeeping.
     local function place(rule)

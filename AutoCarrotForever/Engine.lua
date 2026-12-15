@@ -29,6 +29,14 @@ ns.TRIGGERS = {
         label = "Mounted", phrase = "while mounted",
         test = function() return IsMounted() and not UnitOnTaxi("player") end,
     },
+    -- On foot = not mounted (and not on a flight path). Includes swimming.
+    -- For run-speed gear, which does nothing on a mount (Hyjal Postal Clasp,
+    -- Spry Boots, "doesn't stack with mount speed" items).
+    onfoot = {
+        label = "On foot", menu = "On foot (not mounted)", phrase = "while on foot",
+        warning = "Armor can't be swapped in combat, so this item stays on during fights on foot.",
+        test = function() return not IsMounted() and not UnitOnTaxi("player") end,
+    },
     swimming = {
         label = "Swimming", phrase = "while swimming", polled = true,
         test = function() return IsSwimming() end,
@@ -52,7 +60,11 @@ ns.TRIGGERS = {
         test = function() return true end,
     },
 }
-ns.TRIGGER_ORDER = { "mounted", "swimming", "submerged", "resting", "always" }
+ns.TRIGGER_ORDER = { "mounted", "onfoot", "swimming", "submerged", "resting", "always" }
+-- Conditions a rule can be switched off by ("Except when ...", DESIGN.md §6.3).
+-- "always" is not one (it would switch the rule off for good), nor is "onfoot"
+-- ("except on foot" is just Mounted).
+ns.EXCEPT_ORDER = { "mounted", "swimming", "submerged", "resting" }
 
 --------------------------------------------------------------------------------
 -- Runtime state (never saved)
@@ -162,6 +174,7 @@ function Engine:BuildRules()
             id = "custom:" .. c.id,
             customId = c.id,
             triggers = c.triggers or {},
+            except = c.except or {},
             priority = tonumber(c.priority) or 50,
             source = "custom",
             order = i,
@@ -194,6 +207,7 @@ function Engine:BuildRules()
             slots = b.slots,
             twoHand = b.twoHand,
             triggers = { [b.trigger] = true },
+            except = Engine.ExceptSet(b.except),
             priority = b.priority,
             excludes = b.excludes,
             zones = b.zones,
@@ -222,7 +236,20 @@ function Engine:GetRule(id)
     return state.rulesById[id]
 end
 
+-- { "mounted" } -> { mounted = true }
+function Engine.ExceptSet(list)
+    local set = {}
+    for _, key in ipairs(list or {}) do set[key] = true end
+    return set
+end
+
+-- A rule is active when ANY of its triggers holds and NONE of its exceptions
+-- does ("Always, except while mounted"; DESIGN.md §6.3).
 function Engine:AnyTrigger(rule)
+    for key in pairs(rule.except or {}) do
+        local t = ns.TRIGGERS[key]
+        if t and t.test() then return false end
+    end
     for key in pairs(rule.triggers) do
         local t = ns.TRIGGERS[key]
         if t and t.test() then return true end
@@ -1239,6 +1266,7 @@ function Engine:AddCustomRule(spec)
         slot = slot,
         equipLoc = equipLoc,
         triggers = spec.triggers or { mounted = true },
+        except = spec.except,
         priority = 50,
         enabled = true,
         allowBind = false,
@@ -1283,6 +1311,7 @@ function Engine:AddSetRule(spec)
         pieces = pieces,
         need = need,
         triggers = spec.triggers or { mounted = true },
+        except = spec.except,
         priority = 50,
         enabled = true,
         allowBind = false,
@@ -1560,12 +1589,16 @@ function Engine:IsPending()
     return state.blocked ~= nil and (self:PendingRestores() > 0 or next(state.plan) ~= nil)
 end
 
-local function UI_TriggerText(triggers)
+local function UI_TriggerText(triggers, except)
     local parts = {}
     for _, key in ipairs(ns.TRIGGER_ORDER) do
         if triggers[key] then parts[#parts + 1] = ns.TRIGGERS[key].label end
     end
-    return #parts > 0 and table.concat(parts, "/") or "never"
+    local text = #parts > 0 and table.concat(parts, "/") or "never"
+    for _, key in ipairs(ns.EXCEPT_ORDER) do
+        if except and except[key] then text = text .. ", not " .. ns.TRIGGERS[key].label:lower() end
+    end
+    return text
 end
 
 -- /ac check: explain how the engine sees one item (DESIGN.md §8.5).
@@ -1611,7 +1644,7 @@ function Engine:CheckItem(input)
                     (reason == "bind" and ", |cffff5050skipped: it would become soulbound|r" or ", item info still loading"))
             end
             ns.Print("  matched by: " .. self:RuleLabel(r) .. " (" .. (r.source == "custom" and "custom" or "built-in") ..
-                ", " .. UI_TriggerText(r.triggers) .. ", " .. status .. ")")
+                ", " .. UI_TriggerText(r.triggers, r.except) .. ", " .. status .. ")")
         end
     end
     if not any then
@@ -1626,6 +1659,9 @@ function Engine:PrintRules()
         local triggers = {}
         for _, key in ipairs(ns.TRIGGER_ORDER) do
             if r.triggers[key] then triggers[#triggers + 1] = key end
+        end
+        for _, key in ipairs(ns.EXCEPT_ORDER) do
+            if r.except and r.except[key] then triggers[#triggers + 1] = "!" .. key end
         end
         local tag = r.source == "custom" and ("#" .. r.customId) or "built-in"
         local status = self:RuleStatus(r.id)
@@ -1657,6 +1693,9 @@ function Engine:UpdateTicker()
     if ns.db and ns.db.enabled then
         for _, r in ipairs(state.enabledRules) do
             for key in pairs(r.triggers) do
+                if ns.TRIGGERS[key] and ns.TRIGGERS[key].polled then need = true end
+            end
+            for key in pairs(r.except or {}) do
                 if ns.TRIGGERS[key] and ns.TRIGGERS[key].polled then need = true end
             end
         end

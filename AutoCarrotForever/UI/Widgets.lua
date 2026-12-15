@@ -101,21 +101,60 @@ function UI.SetTooltip(frame, tooltip)
     frame:HookScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
--- "while mounted or while swimming" for sentences.
-function UI.TriggerPhrase(triggers)
+-- "while mounted or while swimming, except while resting" for sentences.
+function UI.TriggerPhrase(triggers, except)
     local parts = {}
     for _, key in ipairs(ns.TRIGGER_ORDER) do
         if triggers[key] then parts[#parts + 1] = ns.TRIGGERS[key].phrase end
     end
-    return #parts > 0 and table.concat(parts, " or ") or "never"
+    local text = #parts > 0 and table.concat(parts, " or ") or "never"
+    local nots = {}
+    for _, key in ipairs(ns.EXCEPT_ORDER) do
+        if except and except[key] then nots[#nots + 1] = ns.TRIGGERS[key].phrase end
+    end
+    if #nots > 0 then text = text .. ", except " .. table.concat(nots, " or ") end
+    return text
 end
 
-function UI.TriggerText(triggers)
+-- "Always (while on), not mounted" for buttons.
+function UI.TriggerText(triggers, except)
     local parts = {}
     for _, key in ipairs(ns.TRIGGER_ORDER) do
         if triggers[key] then parts[#parts + 1] = ns.TRIGGERS[key].label end
     end
-    return #parts > 0 and table.concat(parts, ", ") or "Never"
+    local text = #parts > 0 and table.concat(parts, ", ") or "Never"
+    for _, key in ipairs(ns.EXCEPT_ORDER) do
+        if except and except[key] then text = text .. ", not " .. ns.TRIGGERS[key].label:lower() end
+    end
+    return text
+end
+
+-- Menu entries for a rule's When / Except when sets (shared by the add bar
+-- and the rule rows). onChange runs after every toggle.
+function UI.TriggerMenu(triggers, except, onChange)
+    local entries = { { text = "Active when any of these is true", isTitle = true } }
+    for _, key in ipairs(ns.TRIGGER_ORDER) do
+        entries[#entries + 1] = {
+            text = ns.TRIGGERS[key].menu or ns.TRIGGERS[key].label,
+            checked = function() return triggers[key] == true end,
+            func = function()
+                triggers[key] = (not triggers[key]) or nil
+                onChange()
+            end,
+        }
+    end
+    entries[#entries + 1] = { text = "Except when (switched off by)", isTitle = true }
+    for _, key in ipairs(ns.EXCEPT_ORDER) do
+        entries[#entries + 1] = {
+            text = ns.TRIGGERS[key].label,
+            checked = function() return except[key] == true end,
+            func = function()
+                except[key] = (not except[key]) or nil
+                onChange()
+            end,
+        }
+    end
+    return entries
 end
 
 -- Replaced by the real implementations in Settings.lua / ItemList.lua / Buttons.lua.

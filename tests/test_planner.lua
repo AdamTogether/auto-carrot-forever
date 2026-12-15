@@ -171,6 +171,27 @@ test("reserved slot keeps out other items", function()
     eq(plan[14] and plan[14].id, "carrot")
 end)
 
+-- Hyjal Postal Clasp (always) worn in 14 over normal trinket B; normal A in 13.
+local CLASP = rule("clasp", 260308, 90)
+
+test("mounting doesn't push a staying speed trinket into the other slot", function()
+    -- Bug report: the Carrot took the Clasp's slot, the Clasp moved to 13 and
+    -- knocked out A, so after dismounting A never came back.
+    local plan = P.Plan({ rules = { CARROT, CLASP },
+        equipped = { [13] = item(5001), [14] = item(260308) },
+        speedWorn = { [14] = true }, trinketBudget = 2 })
+    eq(plan[14] and plan[14].id, "clasp", "clasp stays in 14")
+    eq(plan[13] and plan[13].id, "carrot", "carrot takes the normal trinket's slot")
+end)
+
+test("with room for one speed trinket, the higher priority one replaces the worn one", function()
+    local plan = P.Plan({ rules = { CARROT, CLASP },
+        equipped = { [13] = item(5001), [14] = item(260308) },
+        speedWorn = { [14] = true }, trinketBudget = 1 })
+    eq(plan[14] and plan[14].id, "carrot", "carrot replaces the clasp, normal A stays")
+    eq(plan[13], nil)
+end)
+
 test("forbidden on-use slot is never used", function()
     local plan = P.Plan({ rules = { CARROT }, equipped = {}, forbidden = { [13] = true, [14] = true }, trinketBudget = 2 })
     eq(next(plan), nil)

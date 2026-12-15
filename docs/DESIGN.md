@@ -131,8 +131,8 @@ Results so far:
 | Swim helm (10506) | **No** (confirmed) | Removed. The underwater trigger stays for custom items |
 | **Azure Silk Belt (7052)**, waist, Bind on Equip: "Increases swim speed by 15%." | **Yes** (found in game; first wrongly reported missing) | Built-in: swimming. Like every built-in it never binds the item, so an unbound belt is skipped with one message until worn once |
 | **Cloak of Hermitic Bliss (273084)**, back, Bind on Pickup, Kresh in Wailing Caverns: "Swim speed increased by 33%." **and** "Movement speed reduced by 25%." | **Yes** (found in game) | Built-in: **swimming only**, so the land-speed penalty never applies outside water. The swim restore delay (1 s) stops flapping at the surface |
-| **Spry Boots (18411)**, feet, Bind on Pickup: "Minor increase to running and swimming speed. Does not stack with similar effects." | Yes (player report) | Built-in: **always**, priority **90**, below mount-speed rules, so Mithril Spurs boots win the feet slot while mounted |
-| **Hyjal Postal Clasp (260308)**, trinket, Bind on Pickup: "Increases running and swimming speed by 5%." | Yes (player report) | Built-in: **always**, priority **90**. While mounted, mount trinkets (Desert Rose 110, Carrot 100) fill the speed-trinket slots first. On foot it holds a trinket slot whenever AutoCarrot is on, including in combat. It can be unticked in options or kept off a slot with the trinket locks |
+| **Spry Boots (18411)**, feet, Bind on Pickup: "Minor increase to running and swimming speed. Does not stack with similar effects." | Yes (player report) | Built-in: **On foot** (4.0.25; run speed doesn't apply mounted), priority **90** |
+| **Hyjal Postal Clasp (260308)**, trinket, Bind on Pickup: "Increases running and swimming speed by 5%." | Yes (player report) | Built-in: **On foot** (4.0.25), priority **90**. Its run and swim bonus doesn't apply while mounted, so while riding it steps aside for the Carrot or Desert Rose and comes back on dismount. Out of the saddle it holds a trinket slot whenever AutoCarrot is on, including in combat |
 | Carrot on a Stick (11122) | Assumed yes | Built-in |
 | **Wintersaber Hide Lined Gloves (284266)**, hands, level 54: "Increases movement speed while mounted by 6% in Winterspring." | Yes (item databases) | Built-in: mounted + Winterspring, priority 110 (beats the 2% glove enchant) |
 | **Agamaggan's Clutch (6693)**, ring, level 30: "Increases movement speed by 3% in The Barrens, Thousand Needles, Razorfen Kraul, and Razorfen Downs." | Yes (item databases) | Built-in: always + those zones |
@@ -200,6 +200,7 @@ AutoCarrotForeverGlobalDB = {
       match    = { itemID = 12345 },  -- or { enchantID = 2939 }: any item carrying that enchant
       slot     = "auto",              -- "auto" | INVSLOT_* number (see §5.4 for allowed slots)
       triggers = { mounted = true },  -- any of these active => rule active (§6.3)
+      except   = { },                 -- optional: any of these active => rule inactive (§6.3)
       priority = 50,                  -- higher wins
       enabled  = true,
       allowBind = false,              -- user agreed to soulbind a BoE item
@@ -437,6 +438,15 @@ There is deliberately no `outOfCombat` trigger. The name would suggest the item 
 
 A rule's `triggers` is a set. The rule is active if **any** of them is active, for example a trinket that helps both mounted and swimming.
 
+**"On foot" (added in 4.0.25).** The trigger `onfoot` means *not mounted and not on a flight path*. It includes swimming. It's for gear that does nothing on a mount:
+- **Run-speed items:** "Increases running and swimming speed" doesn't apply while mounted. The Hyjal Postal Clasp and Spry Boots are built in as **On foot**, so they step aside for mount-speed items (Carrot, Desert Rose, Mithril Spurs) while riding and come back when you dismount. Before 4.0.25 the Clasp stayed on while mounted and competed with the Carrot for a trinket slot.
+- **"Doesn't stack with mount speed" items** (a player request, e.g. the Desert Mirror): On foot.
+- **Discovery** suggests On foot for running, run-speed and Minor Speed / Speed Increase lines, and for any item whose tooltip mentions not stacking with mount speed.
+
+**Exceptions ("Except when", added in 4.0.25)** handle the less common combinations. A rule can also have an `except` set (Mounted, Swimming, Underwater or Resting; `ns.EXCEPT_ORDER`). The rule is active only if **any trigger holds and no exception does**: for example "Always, except Swimming" or "Mounted, except Resting". Several exceptions can be combined. "On foot" isn't offered as an exception, since "except on foot" is just Mounted, and neither is "Always".
+
+Exceptions are set in the same menu as triggers (an "Except when" section), shown on the button as e.g. "Always (while on), not swimming", and typed as `!key` in slash commands (`/ac add <link> always,!swimming`; a list with only exceptions means always, except those). A rule saved as "Always, except Mounted" behaves exactly like On foot. Rules saved before 4.0.25 have no exceptions and behave as before.
+
 Triggers live in a table, `ns.TRIGGERS[key] = { test, polled, label, menu, phrase, warning }`: `label` for buttons, `menu` for menus, `phrase` for sentences such as "Swap in X whenever AutoCarrot is on". Keys are saved data and never shown. The UI dropdown is built from the same table.
 
 ### 6.4 When it runs
@@ -466,7 +476,7 @@ There is no `OnUpdate`. Several triggers in the same frame are merged into one `
 When a rule has more than one candidate slot, choose in this order:
 1. Leave it alone if the item is already worn in any candidate slot (§5.3).
 2. Skip any slot in `lockedSlots`.
-3. A slot that already holds a speed item from the same or a lower-priority rule.
+3. A slot that already holds a speed item **that is leaving**, meaning its rule is inactive or loses the slot. A speed item that **keeps** its slot is never displaced into the other slot: before slots are assigned, the planner works out the winners in each group of interchangeable slots (trinkets, rings), by priority, up to the usable slots and the speed-trinket allowance (`keepWorn`). New items prefer slots that aren't held by a staying speed item. *Fixed in 4.0.25:* with the Hyjal Postal Clasp (Always) worn, mounting put the Carrot into the Clasp's slot, so the Clasp moved over and knocked out the other normal trinket, which never came back after dismounting.
 4. The user's preferred slot (`db.trinketSlot`), if set.
 5. The slot where swapping costs the least, scored like this (§6.7):
    1. the current item has **no on-use effect** (`C_Item.GetItemSpell` returns nil);
