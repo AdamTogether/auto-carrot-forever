@@ -258,6 +258,16 @@ end
 -- Updates
 --------------------------------------------------------------------------------
 
+-- The minimap button's last applied "hidden" state (nil until first applied).
+-- Minimap button collectors (MinimapButtonBag and similar) take a button over
+-- by replacing its Show/Hide methods. SetShown(true) goes past those, so
+-- calling it on every AC_STATUS (bag updates, mounting, zone changes) pulled
+-- the button back out of the collector's closed bar. Visibility is therefore
+-- applied only when the setting changes, and shown with Show() so a collector
+-- can keep the button in its bar. Hiding still uses SetShown(false) as before:
+-- MBB ignores Hide() on buttons it manages, also ones left on the minimap.
+local minimapHidden
+
 function UI.UpdateButtons()
     if not toggle then return end
     local db = ns.db
@@ -271,7 +281,15 @@ function UI.UpdateButtons()
     toggle:SetScale(db.button.scale or 1)
     toggle:SetShown(db.button.shown)
 
-    minimap:SetShown(not db.minimap.hide)
+    local hide = db.minimap.hide and true or false
+    if hide ~= minimapHidden then
+        minimapHidden = hide
+        if hide then
+            minimap:SetShown(false)
+        else
+            minimap:Show()
+        end
+    end
     minimap.icon:SetDesaturated(not db.enabled)
     if db.enabled and ns.Engine:IsPending() then
         minimap.icon:SetVertexColor(1, 0.85, 0.3)
